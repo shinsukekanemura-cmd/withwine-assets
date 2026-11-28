@@ -2,8 +2,9 @@ name: Instagram投稿
 
 on:
   schedule:
-    # 12:00 UTC = 21:00 JST（PCが開いていなくても動く）
-    - cron: "0 12 * * *"
+    # GitHubのスケジュールは数時間遅れることがあるので2時間おきに起動する。
+    # 実際に投稿するかどうかは publish.py が判断する（日本時間20時以降・1日1本）
+    - cron: "0 */2 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -11,9 +12,16 @@ on:
         type: boolean
         default: false
       date:
-        description: "動作確認用：この日付の予定で試す（例 2026-11-23）"
+        description: "動作確認用：この日付の予定で試す（例 2026-11-30）"
         type: string
         default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instagram-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -33,3 +41,15 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
           if [ -n "${{ inputs.date }}" ]; then ARGS="$ARGS --date=${{ inputs.date }}"; fi
           python publish/publish.py $ARGS
+      - name: 投稿の記録を残す
+        if: ${{ !cancelled() }}
+        run: |
+          if git diff --quiet publish/posted.json; then
+            echo "記録に変更なし"
+          else
+            git config user.name "withWine bot"
+            git config user.email "noreply@github.com"
+            git add publish/posted.json
+            git commit -m "投稿済みを記録"
+            git push
+          fi
